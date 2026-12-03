@@ -1,0 +1,11 @@
+# Claude / agent tooling
+.claude/
+.omc/
+CLAUDE.md
+.mcp.json
+
+# macOS
+.DS_Store
+
+# Local font files (not for redistribution)
+fonts_for_pptx/
