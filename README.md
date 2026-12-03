@@ -1,6 +1,6 @@
 # Can Simple Measurements Help Predict Body Fat?
 
-**Sanjit Subhash | STAT 4110**
+**STAT 4110**
 
 This project uses R to explore how well simple body measurements
 can predict body fat percentage. It compares three regression
