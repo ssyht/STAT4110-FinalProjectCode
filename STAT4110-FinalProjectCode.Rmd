@@ -1,0 +1,248 @@
+---
+title: "STAT_4110_FinalProject"
+output: html_document
+date: "2026-12-03"
+---
+
+# STAT 4110: Final Project
+
+**Sanjit Subhash**
+
+```{r}
+fat <- read.table(
+  "/Users/sanjitsubhash/Downloads/fat.dat.txt",
+  header = FALSE,
+  col.names = c(
+    "case", "bodyfat_brozek", "bodyfat_siri", "density",
+    "age", "weight", "height", "bmi", "fat_free_weight",
+    "neck", "chest", "abdomen", "hip", "thigh",
+    "knee", "ankle", "biceps", "forearm", "wrist"
+  )
+)
+
+# Check that the data loaded correctly
+head(fat)
+dim(fat)
+```
+
+**checking the data and address the documented height error**
+```{r}
+# Check for missing values
+colSums(is.na(fat))
+
+# Review basic statistics
+summary(fat)
+
+# Keep a copy of the original data
+fat_original <- fat
+
+# Inspect the documented height error in case 42
+fat[fat$case == 42, c("case", "weight", "height")]
+
+# Use the suggested height correction from the dataset documentation
+fat$height[fat$case == 42] <- 69.5
+
+# Recalculate BMI using weight in pounds and height in inches
+fat$bmi <- (fat$weight * 0.45359237) /
+           (fat$height * 0.0254)^2
+
+# Confirm the corrected values
+fat[fat$case == 42, c("case", "weight", "height", "bmi")]
+```
+
+**body fat and its relationship with abdomen circumference**
+
+```{r}
+# Summarize the main variables
+summary(fat[, c("bodyfat_brozek", "age", "weight",
+                "height", "bmi", "abdomen")])
+
+# Show the distribution of body fat percentage
+hist(
+  fat$bodyfat_brozek,
+  main = "Distribution of Body Fat Percentage",
+  xlab = "Body fat (%)",
+  col = "lightblue",
+  border = "white"
+)
+
+# Compare abdomen circumference with body fat
+plot(
+  fat$abdomen, fat$bodyfat_brozek,
+  main = "Abdomen Circumference and Body Fat",
+  xlab = "Abdomen circumference (cm)",
+  ylab = "Body fat (%)",
+  pch = 19,
+  col = "steelblue"
+)
+
+# Add a fitted regression line
+abline(
+  lm(bodyfat_brozek ~ abdomen, data = fat),
+  col = "red",
+  lwd = 2
+)
+
+# Calculate the correlation
+cor(fat$abdomen, fat$bodyfat_brozek)
+```
+**compare three models to see whether adding measurements improves the fit**
+
+```{r}
+# Model 1: Abdomen circumference alone
+model1 <- lm(bodyfat_brozek ~ abdomen, data = fat)
+
+# Model 2: Add weight and age
+model2 <- lm(bodyfat_brozek ~ abdomen + weight + age,
+             data = fat)
+
+# Model 3: Add height, neck, and wrist measurements
+model3 <- lm(bodyfat_brozek ~ abdomen + weight + age +
+               height + neck + wrist,
+             data = fat)
+
+# View each model's results
+summary(model1)
+summary(model2)
+summary(model3)
+
+# Compare fit while accounting for model complexity
+comparison <- data.frame(
+  Model = c("Abdomen only", "Abdomen + weight + age",
+            "Six predictors"),
+  Adjusted_R_squared = c(
+    summary(model1)$adj.r.squared,
+    summary(model2)$adj.r.squared,
+    summary(model3)$adj.r.squared
+  ),
+  Residual_SE = c(
+    sigma(model1),
+    sigma(model2),
+    sigma(model3)
+  )
+)
+
+comparison
+```
+**model’s assumptions and influential observations**
+
+```{r}
+# Show the four standard diagnostic plots
+par(mfrow = c(2, 2))
+plot(model3)
+par(mfrow = c(1, 1))
+
+# Identify observations with the largest Cook's distances
+cook <- cooks.distance(model3)
+top_cases <- order(cook, decreasing = TRUE)[1:5]
+
+data.frame(
+  Case = fat$case[top_cases],
+  Abdomen = fat$abdomen[top_cases],
+  Body_fat = fat$bodyfat_brozek[top_cases],
+  Cooks_distance = cook[top_cases]
+)
+```
+
+**sensitivity check to see how much the model changes without case 39**
+
+```{r}
+# Fit the same model without case 39 for comparison
+model3_without39 <- lm(
+  bodyfat_brozek ~ abdomen + weight + age +
+    height + neck + wrist,
+  data = fat,
+  subset = case != 39
+)
+
+# Compare coefficient estimates
+round(cbind(
+  All_cases = coef(model3),
+  Without_case39 = coef(model3_without39)
+), 3)
+
+# Inspect diagnostics without case 39
+par(mfrow = c(2, 2))
+plot(model3_without39)
+par(mfrow = c(1, 1))
+```
+**10-fold cross-validation**
+
+```{r}
+# Create 10 reproducible folds
+set.seed(4110)
+folds <- sample(rep(1:10, length.out = nrow(fat)))
+
+# Use the same three model formulas
+formulas <- list(
+  "Abdomen only" = formula(model1),
+  "Abdomen + weight + age" = formula(model2),
+  "Six predictors" = formula(model3)
+)
+
+# Calculate predictions for observations left out of each fit
+cv_results <- do.call(rbind, lapply(names(formulas), function(name) {
+
+  predictions <- rep(NA_real_, nrow(fat))
+
+  for (k in 1:10) {
+    training <- fat[folds != k, ]
+    testing <- fat[folds == k, ]
+
+    fit <- lm(formulas[[name]], data = training)
+
+    predictions[folds == k] <- predict(fit, newdata = testing)
+  }
+
+  errors <- fat$bodyfat_brozek - predictions
+
+  data.frame(
+    Model = name,
+    CV_RMSE = sqrt(mean(errors^2)),
+    CV_MAE = mean(abs(errors))
+  )
+}))
+
+rownames(cv_results) <- NULL
+cv_results
+```
+
+**checking the selected model’s diagnostics and coefficients**
+
+```{r}
+# Select the simpler model
+final_model <- model2
+
+# Display coefficients and model fit
+summary(final_model)
+
+# Check its diagnostics
+par(mfrow = c(2, 2))
+plot(final_model)
+par(mfrow = c(1, 1))
+
+# Check which observations influence this model most
+cook_final <- cooks.distance(final_model)
+top <- order(cook_final, decreasing = TRUE)[1:5]
+
+data.frame(
+  Case = fat$case[top],
+  Cooks_distance = cook_final[top]
+)
+```
+
+```{r}
+# Sensitivity check for the selected model
+final_without39 <- lm(
+  bodyfat_brozek ~ abdomen + weight + age,
+  data = fat,
+  subset = case != 39
+)
+
+# Compare coefficients
+round(cbind(
+  All_cases = coef(final_model),
+  Without_case39 = coef(final_without39)
+), 3)
+```
+
